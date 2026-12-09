@@ -1,7 +1,7 @@
 require("dotenv").config();
 const fetch = require("node-fetch");
 const Cart = require("../model/Cart.model");
-const Payment = require("../model/Payment.model"); // match your real filename
+const Payment = require("../model/payment.model"); // match your real filename
 const Order = require("../model/Order.model"); // match your real filename
 const Product = require("../model/Product.model"); // match your real filename
 
