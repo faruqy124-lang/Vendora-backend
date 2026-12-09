@@ -41,6 +41,16 @@ app.use("/api/v1", userRoute);
 const productRoutes = require("./routes/product.route");
 app.use("/api/v1/products", productRoutes);
 
+const CartRoute = require("./routes/Cart.route");
+app.use("/api/v1/cart", CartRoute);
+
+const Payment = require("./routes/Verify.route");
+app.use("/api/v1/payment", Payment);
+
+const Orders = require("./routes/Order.route");
+app.use("/api/v1/orders", Orders);
+
+
 // STARTING SERVER
 app.get("/", (req, res) => {
   res.send("App is live");

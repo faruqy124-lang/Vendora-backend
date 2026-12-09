@@ -19,6 +19,8 @@
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.11.4",
     "multer": "^2.5.0",
-    "nodemailer": "^10.6.1"
+    "node-fetch": "^2.7.0",
+    "nodemailer": "^10.6.1",
+    "react-paystack": "^6.0.0"
   }
 }

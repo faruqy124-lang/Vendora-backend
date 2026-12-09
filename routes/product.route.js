@@ -10,19 +10,22 @@ const {
   getMyProducts,
   getProductsByVendor,
   deleteProduct,
-  getAdminStats
+  getAdminStats,
+  getProductById,
+  getProductVendorId
 } = require("../controllers/Product.controller");
 
 // Same import style as your user.route.js
 const { requireAuth, isAdmin } = require("../middleware/auth.middleware");
 
 
-router.get("/", getProducts);
+router.get("/getProduct", getProducts);
 router.get("/mine", requireAuth, isVendor, getMyProducts);
 router.get("/vendor/:vendorId", getProductsByVendor);
 router.get("/admin/stats", requireAuth, isAdmin, getAdminStats);
 router.post("/", requireAuth, isVendor, upload.array("images", 6), createProduct);
 router.delete("/:id", requireAuth, isVendor, deleteProduct);
-
+router.get("/:id", getProductById);
+router.get("/vendor/product/:id", requireAuth, isVendor, getProductVendorId);
 
 module.exports = router;

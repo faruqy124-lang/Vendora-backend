@@ -1,4 +1,4 @@
-// controllers/product.controller.js
+const mongoose = require("mongoose");
 const Product = require("../model/Product.model");
 const usermodel = require("../model/user.model");
 const { uploadBuffer } = require("../utils/cloudinary");
@@ -150,6 +150,48 @@ const deleteProduct = async (req, res) => {
     res.status(500).json({ message: "Failed to delete product" });
   }
 };
+
+// GET /api/v1/products/:id  (public, published only)
+const getProductById = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({ message: "Invalid product id" });
+    }
+
+    const product = await Product.findOne({ _id: id, status: "published" })
+      .populate("vendor", "firstName lastName businessName businessAddress");
+
+    if (!product) {
+      return res.status(404).json({ message: "Product not found" });
+    }
+    res.json({ data: product });
+  } catch (error) {
+    console.error("getProductById error:", error.message);
+    res.status(500).json({ message: "Server error" });
+  }
+};
+
+
+const getProductVendorId = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({ message: "Invalid product id" });
+    }
+
+    const product = await Product.findOne({ _id: id, vendor: req.userId });
+      // .populate("vendor", "firstName lastName businessName businessAddress");
+
+    if (!product) {
+      return res.status(404).json({ message: "Product not found" });
+    }
+    res.json({ data: product });
+  } catch (error) {
+    console.error("getProductById error:", error.message);
+    res.status(500).json({ message: "Server error" });
+  }
+};
 module.exports = {
   isVendor,
   createProduct,
@@ -158,4 +200,6 @@ module.exports = {
   getProductsByVendor,
   getAdminStats,
   deleteProduct,
+  getProductById,
+  getProductVendorId
 };
