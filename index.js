@@ -12,8 +12,9 @@ const cookieParser = require("cookie-parser");
 
 app.use(
   cors({
-    origin:["http://localhost:5173",
-      "https://vendora-dusky-nine.vercel.app/"
+    origin: [
+      "http://localhost:5173",
+      "https://vendora-dusky-nine.vercel.app", // ✅ no trailing slash
     ],
     credentials: true,
     methods: ["GET", "POST", "PUT", "DELETE"],
@@ -51,7 +52,6 @@ app.use("/api/v1/payment", Payment);
 
 const Orders = require("./routes/Order.route");
 app.use("/api/v1/orders", Orders);
-
 
 // STARTING SERVER
 app.get("/", (req, res) => {
