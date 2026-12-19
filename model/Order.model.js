@@ -2,11 +2,11 @@ const mongoose = require("mongoose");
 
 const orderSchema = new mongoose.Schema(
   {
-    customer: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+    customer: { type: mongoose.Schema.Types.ObjectId, ref: "userId", required: true },
     items: [
       {
         product: { type: mongoose.Schema.Types.ObjectId, ref: "Product" },
-        vendor: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+        vendor: { type: mongoose.Schema.Types.ObjectId, ref: "userId" },
         name: String,
         image: String,
         price: Number, // snapshot: the price at purchase time

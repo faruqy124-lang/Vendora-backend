@@ -6,6 +6,7 @@ const {
   getMyOrders,
   getOrderById,
   getVendorOrders,
+  getAllOrders,
   updateOrderStatus,
   cancelMyOrder,
   getOrderStats,
@@ -19,6 +20,7 @@ router.patch("/:id/status", requireAuth, updateOrderStatus);
 router.get("/", requireAuth, getMyOrders);
 router.get("/:id", requireAuth, getOrderById);
 router.patch("/:id/cancel", requireAuth, cancelMyOrder);
+router.get("/admin/all", requireAuth, isAdmin, getAllOrders);
 router.get("/admin/stats", requireAuth, isAdmin, getOrderStats);
 
 module.exports = router;
