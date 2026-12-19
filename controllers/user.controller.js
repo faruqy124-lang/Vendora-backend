@@ -7,6 +7,14 @@ const nodemailer = require("nodemailer");
 const welcomeEmail = require("../email/welcomeEmail");
 require("dotenv").config();
 
+const isProduction = process.env.NODE_ENV === "production";
+const authCookieOptions = {
+  httpOnly: true,
+  secure: isProduction,
+  sameSite: isProduction ? "none" : "lax",
+  path: "/",
+};
+
 const transporter = nodemailer.createTransport({
   service: "gmail",
   auth: {
@@ -58,8 +66,7 @@ const registerUser = async (req, res) => {
 
     res.cookie("token", token, {
       httpOnly: true,
-      secure: false,
-      sameSite: "lax",
+      ...authCookieOptions,
       path: "/", // ← ADD THIS LINE
       maxAge: 24 * 60 * 60 * 1000,
     });
@@ -124,8 +131,7 @@ const loginUser = async (req, res) => {
     });
     res.cookie("token", token, {
       httpOnly: true,
-      secure: false,
-      sameSite: "lax",
+      ...authCookieOptions,
       path: "/",
       maxAge: 86400000,
     });
@@ -171,10 +177,7 @@ const getMe = async (req, res) => {
 // app.post("/api/logout",
 const logoutUser = (req, res) => {
   res.clearCookie("token", {
-    httpOnly: true,
-    secure: false,
-    path: "/",
-    sameSite: "lax",
+    ...authCookieOptions,
   });
   res.json({ message: "Logged out successfully" });
 };

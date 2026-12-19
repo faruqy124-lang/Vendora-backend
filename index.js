@@ -18,7 +18,7 @@ app.use(
       "https://vendora-dusky-nine.vercel.app", // ✅ no trailing slash
     ],
     credentials: true,
-    methods: ["GET", "POST", "PUT", "DELETE"],
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
   }),
 );
 
