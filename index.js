@@ -14,6 +14,7 @@ app.use(
   cors({
     origin: [
       "http://localhost:5173",
+      "https://vendora-ciwb.vercel.app",
       "https://vendora-dusky-nine.vercel.app", // ✅ no trailing slash
     ],
     credentials: true,
