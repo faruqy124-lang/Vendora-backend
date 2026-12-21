@@ -11,9 +11,11 @@ const {
   cancelMyOrder,
   getOrderStats,
 } = require("../controllers/Orderd.controller");
+const { getMyRefunds } = require("../controllers/refund.controller");
 
 // Vendor routes first, so "vendor" isn't treated as an :id
 router.get("/vendor/all", requireAuth, getVendorOrders);
+router.get("/refunds", requireAuth, getMyRefunds);
 router.patch("/:id/status", requireAuth, updateOrderStatus);
 
 // Customer routes

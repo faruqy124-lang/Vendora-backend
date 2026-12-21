@@ -31,13 +31,17 @@ const findOrCreateCart = (userId) =>
 const sendCart = async (res, cart) => {
   await cart.populate({
     path: "items.product",
-    select: "name price images stock status vendor", // "vendor" has to be listed here
+    select: "name price images stock status vendor deletedAt", // "vendor" has to be listed here
     populate: { path: "vendor", select: "businessName" },
   });
 
   const obj = cart.toObject();
   obj.items = obj.items.filter(
-    (i) => i.product && i.product.status === "published",
+    (i) =>
+      i.product &&
+      i.product.status === "published" &&
+      !i.product.deletedAt &&
+      Number(i.product.stock) > 0,
   );
   obj.subtotal = obj.items.reduce(
     (sum, i) => sum + i.product.price * i.quantity,
@@ -79,6 +83,7 @@ const addToCart = async (req, res) => {
     const product = await Product.findOne({
       _id: productId,
       status: "published",
+      deletedAt: null,
     });
     if (!product) {
       return res
@@ -91,10 +96,12 @@ const addToCart = async (req, res) => {
 
     // Check the TOTAL wanted (already in cart + new) against the stock
     const newQty = (existing?.quantity || 0) + qty;
-    if (newQty > product.stock) {
+    if (product.stock < 1 || newQty > product.stock) {
       return res.status(400).json({
         success: false,
-        message: `Only ${product.stock} in stock`,
+        message: product.stock < 1
+          ? "This product is out of stock"
+          : `Only ${product.stock} in stock`,
       });
     }
 
@@ -140,16 +147,19 @@ const updateItem = async (req, res) => {
     const product = await Product.findOne({
       _id: productId,
       status: "published",
+      deletedAt: null,
     });
     if (!product) {
       return res
         .status(404)
         .json({ success: false, message: "Product not available" });
     }
-    if (qty > product.stock) {
+    if (product.stock < 1 || qty > product.stock) {
       return res.status(400).json({
         success: false,
-        message: `Only ${product.stock} in stock`,
+        message: product.stock < 1
+          ? "This product is out of stock"
+          : `Only ${product.stock} in stock`,
       });
     }
 

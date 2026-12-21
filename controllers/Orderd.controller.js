@@ -59,6 +59,7 @@ const getVendorOrders = async (req, res) => {
 
     const orders = await Order.find(filter)
       .populate("customer", "firstName lastName email")
+      .populate("items.product", "sku")
       .sort({ createdAt: -1 })
       .lean();
 
@@ -134,6 +135,7 @@ const updateOrderStatus = async (req, res) => {
     order.status = status;
     order.statusHistory.push({ status });
     await order.save();
+    await order.populate("items.product", "sku");
 
     res.json({ ok: true, order });
   } catch (err) {

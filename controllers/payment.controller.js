@@ -8,7 +8,27 @@ const Product = require("../model/Product.model"); // match your real filename
 const secretKey = process.env.PAYSTACK_SECRET_KEY;
 
 const SHIPPING = 500;
-const TAX = 10.5;
+const TAX = 500;
+
+// Ask Paystack to refund a successful transaction in full.
+// Never throws: returns { ok, data } so the caller can record the outcome.
+const requestRefund = async (reference) => {
+  try {
+    const res = await fetch("https://api.paystack.co/refund", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${secretKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ transaction: reference }),
+    });
+    const data = await res.json();
+    return { ok: Boolean(data.status), data };
+  } catch (err) {
+    console.error("Refund request error:", err);
+    return { ok: false, data: null };
+  }
+};
 
 // GET /payment/verify/:reference
 const CheckoutVef = async (req, res) => {
@@ -46,55 +66,99 @@ const CheckoutVef = async (req, res) => {
     );
 
     if (!updated) {
-      // Already fulfilled earlier
+      // Already processed earlier (fulfilled, or cancelled/refunded)
       const existing = await Order.findOne({ reference });
       return res.json({
-        ok: true,
-        message: "Already fulfilled",
+        ok: existing ? existing.status !== "cancelled" : false,
+        message: "Already processed",
         order: existing,
       });
     }
 
-    // Move the order to processing
     const order = await Order.findOne({ reference });
     if (!order) {
+      // Money was taken but we have no order: refund it
+      const refund = await requestRefund(reference);
+      await Payment.updateOne(
+        { reference },
+        { $set: { status: refund.ok ? "refund_pending" : "refund_failed" } },
+      );
       return res
         .status(404)
         .json({ ok: false, message: "Order record not found" });
     }
 
-    order.paymentStatus = "paid";
-    order.status = "processing";
-    order.statusHistory.push({ status: "processing" });
-    await order.save();
-
-    // Reduce stock
-    await Promise.all(
+    // Try to reserve stock for every item (atomic per product, never negative)
+    const results = await Promise.all(
       order.items.map((i) =>
         Product.updateOne(
-          { _id: i.product, stock: { $gte: i.quantity } },
+          {
+            _id: i.product,
+            status: "published",
+            deletedAt: null,
+            stock: { $gte: i.quantity },
+          },
           { $inc: { stock: -i.quantity } },
         ),
       ),
     );
+
+    const failedItems = order.items.filter(
+      (_, idx) => results[idx].modifiedCount !== 1,
+    );
+
+    if (failedItems.length > 0) {
+      // Put back stock for the items that DID get reserved
+      await Promise.all(
+        order.items
+          .filter((_, idx) => results[idx].modifiedCount === 1)
+          .map((i) =>
+            Product.updateOne(
+              { _id: i.product },
+              { $inc: { stock: i.quantity } },
+            ),
+          ),
+      );
+
+      // Full refund through Paystack
+      const refund = await requestRefund(reference);
+      const newStatus = refund.ok ? "refund_pending" : "refund_failed";
+
+      order.status = "cancelled";
+      order.paymentStatus = newStatus;
+      order.statusHistory.push({ status: "cancelled" });
+      await order.save();
+
+      await Payment.updateOne({ reference }, { $set: { status: newStatus } });
+
+      // Remove the dead items from the cart, keep the rest
+      const failedIds = failedItems.map((i) => i.product);
+      await Cart.findOneAndUpdate(
+        { customer: payment.customer },
+        { $pull: { items: { product: { $in: failedIds } } } },
+      );
+
+      return res.status(409).json({
+        ok: false,
+        message: refund.ok
+          ? "Some items just became unavailable. Your payment is being refunded."
+          : "Some items just became unavailable. We could not start your refund automatically; please contact support with your reference.",
+        reference,
+        unavailable: failedItems.map((i) => i.name),
+      });
+    }
+
+    // All stock reserved: move the order to processing
+    order.paymentStatus = "paid";
+    order.status = "processing";
+    order.statusHistory.push({ status: "processing" });
+    await order.save();
 
     // Clear the cart
     await Cart.findOneAndUpdate(
       { customer: payment.customer },
       { $set: { items: [] } },
     );
-    await Promise.all([
-      ...order.items.map((i) =>
-        Product.updateOne(
-          { _id: i.product, stock: { $gte: i.quantity } },
-          { $inc: { stock: -i.quantity } },
-        ),
-      ),
-      Cart.findOneAndUpdate(
-        { customer: payment.customer },
-        { $set: { items: [] } },
-      ),
-    ]);
 
     res.json({ ok: true, order, data: result.data });
   } catch (err) {
@@ -119,6 +183,24 @@ const initializeCheckout = async (req, res) => {
     );
     if (!cart || cart.items.length === 0) {
       return res.status(400).json({ message: "Cart is empty" });
+    }
+
+    // Reject deleted / unpublished / out-of-stock items before charging
+    const unavailableItems = cart.items.filter((item) => {
+      const product = item.product;
+      return (
+        !product ||
+        product.status !== "published" ||
+        product.deletedAt ||
+        Number(product.stock) < Number(item.quantity)
+      );
+    });
+    if (unavailableItems.length > 0) {
+      return res.status(409).json({
+        message:
+          "One or more cart items are out of stock or unavailable. Refresh your cart and try again.",
+        unavailable: unavailableItems.map((i) => i.product?.name || "Removed item"),
+      });
     }
 
     // Trusted amount, calculated on the server
@@ -161,6 +243,7 @@ const initializeCheckout = async (req, res) => {
         product: i.product._id,
         vendor: i.product.vendor,
         name: i.product.name,
+        sku: i.product.sku,
         image: i.product.images?.[0]?.url,
         price: i.product.price,
         quantity: i.quantity,

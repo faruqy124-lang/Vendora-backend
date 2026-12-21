@@ -29,10 +29,12 @@ const productSchema = new mongoose.Schema(
       enum: ["draft", "published"],
       default: "published",
     },
+    deletedAt: { type: Date, default: null, index: true },
   },
   { timestamps: true },
 );
 
 productSchema.index({ vendor: 1, sku: 1 }, { unique: true });
+productSchema.index({ sku: 1 }, { unique: true });
 
 module.exports = mongoose.model("Product", productSchema);
