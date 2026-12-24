@@ -6,6 +6,7 @@ const upload = require("../middleware/upload.middleware");
 const {
   isVendor,
   createProduct,
+  updateProduct,
   getProducts,
   getMyProducts,
   getProductsByVendor,
@@ -24,6 +25,7 @@ router.get("/mine", requireAuth, isVendor, getMyProducts);
 router.get("/vendor/:vendorId", getProductsByVendor);
 router.get("/admin/stats", requireAuth, isAdmin, getAdminStats);
 router.post("/", requireAuth, isVendor, upload.array("images", 6), createProduct);
+router.put("/:id", requireAuth, isVendor, upload.array("images", 6), updateProduct);
 router.delete("/:id", requireAuth, isVendor, deleteProduct);
 router.get("/:id", getProductById);
 router.get("/vendor/product/:id", requireAuth, isVendor, getProductVendorId);

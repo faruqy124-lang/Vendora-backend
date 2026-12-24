@@ -211,8 +211,7 @@ const getVendor = async (req, res) => {
       usermodel
         .find({ role: "vendor" })
         .select("-password")
-        .sort({ createdAt: -1 })
-        .limit(100),
+        .sort({ createdAt: -1 }),
       usermodel.countDocuments({ role: "vendor" }),
     ]);
     res.json({ data: vendors, total });

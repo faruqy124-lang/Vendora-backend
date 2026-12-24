@@ -4,7 +4,7 @@ const Product = require("../model/Product.model");
 const usermodel = require("../model/user.model");
 const Order = require("../model/Order.model");
 const { createAndInitiateRefund } = require("../services/refund.service");
-const { uploadBuffer } = require("../utils/cloudinary");
+const { uploadBuffer, deleteImage } = require("../utils/cloudinary");
 
 const generateSku = (category) => {
   const categoryCode = String(category || "PR")
@@ -107,6 +107,71 @@ const createProduct = async (req, res) => {
   } catch (error) {
     console.error("Create product error:", error);
     res.status(500).json({ message: "Failed to upload product" });
+  }
+};
+
+const updateProduct = async (req, res) => {
+  try {
+    const product = await Product.findOne({
+      _id: req.params.id,
+      vendor: req.userId,
+      deletedAt: null,
+    });
+    if (!product) return res.status(404).json({ message: "Product not found" });
+
+    let retainedImages = product.images;
+    if (req.body.retainedImages !== undefined) {
+      let requestedIds;
+      try {
+        requestedIds = JSON.parse(req.body.retainedImages);
+      } catch {
+        return res.status(400).json({ message: "Invalid retained images" });
+      }
+      if (!Array.isArray(requestedIds)) {
+        return res.status(400).json({ message: "Invalid retained images" });
+      }
+      retainedImages = product.images.filter((image) =>
+        requestedIds.includes(image.publicId),
+      );
+    }
+
+    if (retainedImages.length + (req.files || []).length > 6) {
+      return res.status(400).json({ message: "A product can have at most 6 images" });
+    }
+
+    const uploadedImages = await Promise.all(
+      (req.files || []).map((file) => uploadBuffer(file.buffer)),
+    );
+    const newImages = uploadedImages.map((image) => ({
+      url: image.secure_url,
+      publicId: image.public_id,
+    }));
+    const images = [...retainedImages, ...newImages];
+    if (!images.length) {
+      return res.status(400).json({ message: "Keep or upload at least one product image" });
+    }
+    if (images.length > 6) {
+      return res.status(400).json({ message: "A product can have at most 6 images" });
+    }
+
+    const fields = ["name", "description", "category", "price", "stock"];
+    for (const field of fields) {
+      if (req.body[field] === undefined) continue;
+      product[field] = field === "price" || field === "stock"
+        ? Number(req.body[field])
+        : req.body[field];
+    }
+    const removedPublicIds = product.images
+      .filter((image) => !retainedImages.some((kept) => kept.publicId === image.publicId))
+      .map((image) => image.publicId);
+    product.images = images;
+    await product.save();
+
+    await Promise.allSettled(removedPublicIds.map((publicId) => deleteImage(publicId)));
+    res.json({ message: "Product updated", data: product });
+  } catch (error) {
+    console.error("Update product error:", error);
+    res.status(500).json({ message: "Failed to update product" });
   }
 };
 
@@ -274,6 +339,7 @@ const getProductVendorId = async (req, res) => {
 module.exports = {
   isVendor,
   createProduct,
+  updateProduct,
   getProducts,
   getMyProducts,
   getProductsByVendor,

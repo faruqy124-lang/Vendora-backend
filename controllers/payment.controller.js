@@ -199,7 +199,9 @@ const initializeCheckout = async (req, res) => {
       return res.status(409).json({
         message:
           "One or more cart items are out of stock or unavailable. Refresh your cart and try again.",
-        unavailable: unavailableItems.map((i) => i.product?.name || "Removed item"),
+        unavailable: unavailableItems.map(
+          (i) => i.product?.name || "Removed item",
+        ),
       });
     }
 
