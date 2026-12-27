@@ -99,6 +99,7 @@ const registerUser = async (req, res) => {
         businessAddress: savedUser.businessAddress,
         vehicleType: savedUser.vehicleType,
         licenseNumber: savedUser.licenseNumber,
+        createdAt: savedUser.createdAt,
         token,
       },
     });
@@ -149,6 +150,7 @@ const loginUser = async (req, res) => {
         businessAddress: user.businessAddress,
         vehicleType: user.vehicleType,
         licenseNumber: user.licenseNumber,
+        createdAt: user.createdAt,
         token: token,
       },
     });
@@ -164,7 +166,7 @@ const getMe = async (req, res) => {
     const user = await usermodel
       .findById(req.userId)
       .select(
-        "firstName lastName email phoneNo role businessName businessAddress vehicleType licenseNumber",
+        "firstName lastName email phoneNo role businessName businessAddress vehicleType licenseNumber createdAt",
       );
 
     if (!user) return res.status(401).json({ message: "User not found" });

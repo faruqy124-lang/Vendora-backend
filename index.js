@@ -23,13 +23,15 @@ app.use(
 );
 
 app.use(express.urlencoded({ extended: true }));
-app.use(express.json({
-  verify: (req, res, buffer) => {
-    if (req.originalUrl.startsWith("/api/v1/payment/webhook")) {
-      req.rawBody = Buffer.from(buffer);
-    }
-  },
-}));
+app.use(
+  express.json({
+    verify: (req, res, buffer) => {
+      if (req.originalUrl.startsWith("/api/v1/payment/webhook")) {
+        req.rawBody = Buffer.from(buffer);
+      }
+    },
+  }),
+);
 app.use(cookieParser());
 
 const DB_URL = process.env.DB_URI;
@@ -59,6 +61,12 @@ app.use("/api/v1/payment", Payment);
 
 const Orders = require("./routes/Order.route");
 app.use("/api/v1/orders", Orders);
+
+const Wishlist = require("./routes/Wishlist.route");
+app.use("/api/v1/wishlist", Wishlist);
+
+const adminRev = require("./routes/AdminRevenue.route");
+app.use("/api/v1", adminRev);
 
 // STARTING SERVER
 app.get("/", (req, res) => {

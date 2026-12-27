@@ -1,5 +1,7 @@
 const mongoose = require("mongoose");
 const Order = require("../model/Order.model"); // match your real filename
+const User = require("../model/user.model");
+const Product = require("../model/Product.model");
 
 // Allowed status moves, so an order can't jump backwards or skip steps
 const TRANSITIONS = {
@@ -12,6 +14,19 @@ const TRANSITIONS = {
 };
 
 const isValidId = (id) => mongoose.Types.ObjectId.isValid(id);
+
+const ADMIN_ORDER_STATUSES = [
+  "pending_payment",
+  "processing",
+  "shipped",
+  "out_for_delivery",
+  "delivered",
+  "cancelled",
+];
+
+const ADMIN_PAYMENT_STATUSES = ["pending", "paid", "failed"];
+
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // GET /orders  (customer: their paid orders)
 const getMyOrders = async (req, res) => {
@@ -77,6 +92,92 @@ const getVendorOrders = async (req, res) => {
       ok: false,
       message: `Failed to fetch orders: ${err.message}`,
     });
+  }
+};
+
+// GET /orders/admin/management (admin: read-only marketplace order directory)
+const getAdminOrderDirectory = async (req, res) => {
+  try {
+    const page = Math.max(Number.parseInt(req.query.page, 10) || 1, 1);
+    const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 20, 1), 100);
+    const status = String(req.query.status || "").trim();
+    const search = String(req.query.search || "").trim();
+
+    if (status && !ADMIN_ORDER_STATUSES.includes(status)) {
+      return res.status(400).json({
+        ok: false,
+        message: "Invalid order status",
+        allowedStatuses: ADMIN_ORDER_STATUSES,
+      });
+    }
+
+    const filter = {};
+    if (status) filter.status = status;
+
+    if (search) {
+      const searchRegex = new RegExp(escapeRegex(search), "i");
+      const searchTerms = search.split(/\s+/).filter(Boolean);
+      const userMatch = {
+        $and: searchTerms.map((term) => {
+          const termRegex = new RegExp(escapeRegex(term), "i");
+          return {
+            $or: [
+              { firstName: termRegex },
+              { lastName: termRegex },
+              { email: termRegex },
+              { businessName: termRegex },
+              { phoneNo: termRegex },
+            ],
+          };
+        }),
+      };
+      const [matchingCustomers, matchingVendors] = await Promise.all([
+        User.find(userMatch).distinct("_id"),
+        User.find({ ...userMatch, role: "vendor" }).distinct("_id"),
+      ]);
+
+      const searchClauses = [{ reference: searchRegex }];
+      if (isValidId(search)) searchClauses.push({ _id: new mongoose.Types.ObjectId(search) });
+      if (matchingCustomers.length) searchClauses.push({ customer: { $in: matchingCustomers } });
+      if (matchingVendors.length) searchClauses.push({ "items.vendor": { $in: matchingVendors } });
+      filter.$or = searchClauses;
+    }
+
+    const [orders, matchingTotal, total, statusCounts, paymentCounts] = await Promise.all([
+      Order.find(filter)
+        .populate("customer", "firstName lastName email phoneNo")
+        .populate("items.vendor", "businessName firstName lastName email")
+        .populate("items.product", "name sku")
+        .sort({ createdAt: -1, _id: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      Order.countDocuments(filter),
+      Order.countDocuments(),
+      Promise.all(
+        ADMIN_ORDER_STATUSES.map(async (value) => [value, await Order.countDocuments({ status: value })]),
+      ),
+      Promise.all(
+        ADMIN_PAYMENT_STATUSES.map(async (value) => [value, await Order.countDocuments({ paymentStatus: value })]),
+      ),
+    ]);
+
+    res.json({
+      ok: true,
+      data: orders,
+      total: matchingTotal,
+      page,
+      limit,
+      totalPages: Math.ceil(matchingTotal / limit),
+      summary: {
+        total,
+        byStatus: Object.fromEntries(statusCounts),
+        byPaymentStatus: Object.fromEntries(paymentCounts),
+      },
+    });
+  } catch (err) {
+    console.error("getAdminOrderDirectory error:", err);
+    res.status(500).json({ ok: false, message: "Failed to fetch marketplace orders" });
   }
 };
 
@@ -263,12 +364,59 @@ const getOrderStats = async (req, res) => {
   }
 };
 
+// GET /orders/admin/product-earnings
+// Orders are the source of truth: each order reference is unique, and only
+// paid, non-cancelled line items contribute. Fully cancelled/refunded items
+// are omitted, so a delayed or repeated refund webhook cannot double count.
+const getAdminProductEarnings = async (_req, res) => {
+  try {
+    const orders = await Order.find({ paymentStatus: "paid", status: { $ne: "cancelled" } })
+      .select("items")
+      .lean();
+    const productIds = [...new Set(orders.flatMap((order) => order.items
+      .map((item) => item.product).filter(Boolean).map(String)))];
+    const products = await Product.find({ _id: { $in: productIds } })
+      .select("name images vendor")
+      .populate("vendor", "businessName firstName lastName")
+      .lean();
+    const productById = new Map(products.map((product) => [String(product._id), product]));
+    const earnings = new Map();
+
+    for (const order of orders) {
+      for (const item of order.items || []) {
+        if (item.itemStatus === "cancelled" || !item.product) continue;
+        const id = String(item.product);
+        const product = productById.get(id);
+        const row = earnings.get(id) || {
+          id,
+          name: item.name || product?.name || "Product",
+          image: item.image || product?.images?.[0]?.url || "",
+          vendor: product?.vendor?.businessName || [product?.vendor?.firstName, product?.vendor?.lastName].filter(Boolean).join(" ") || "Vendor",
+          unitsSold: 0,
+          amount: 0,
+        };
+        const quantity = Math.max(0, Number(item.quantity) || 0);
+        row.unitsSold += quantity;
+        row.amount += (Number(item.price) || 0) * quantity;
+        earnings.set(id, row);
+      }
+    }
+
+    res.json({ ok: true, data: [...earnings.values()].sort((a, b) => b.amount - a.amount) });
+  } catch (error) {
+    console.error("getAdminProductEarnings error:", error);
+    res.status(500).json({ ok: false, message: "Failed to fetch product earnings" });
+  }
+};
+
 module.exports = {
   getMyOrders,
   getOrderById,
   getVendorOrders,
+  getAdminOrderDirectory,
   getAllOrders,
   updateOrderStatus,
   cancelMyOrder,
   getOrderStats,
+  getAdminProductEarnings,
 };

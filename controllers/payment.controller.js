@@ -4,6 +4,7 @@ const Cart = require("../model/Cart.model");
 const Payment = require("../model/payment.model"); // match your real filename
 const Order = require("../model/Order.model"); // match your real filename
 const Product = require("../model/Product.model"); // match your real filename
+const { recordOrderRevenue } = require("./adminRevenue.controllers");
 
 const secretKey = process.env.PAYSTACK_SECRET_KEY;
 
@@ -153,6 +154,7 @@ const CheckoutVef = async (req, res) => {
     order.status = "processing";
     order.statusHistory.push({ status: "processing" });
     await order.save();
+    await recordOrderRevenue(order);
 
     // Clear the cart
     await Cart.findOneAndUpdate(
