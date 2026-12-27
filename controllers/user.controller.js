@@ -5,6 +5,8 @@ const cors = require("cors");
 const jwt = require("jsonwebtoken");
 const nodemailer = require("nodemailer");
 const welcomeEmail = require("../email/welcomeEmail");
+const Cart = require("../model/Cart.model");
+const Wishlist = require("../model/Wishlist.model");
 require("dotenv").config();
 
 const isProduction = process.env.NODE_ENV === "production";
@@ -222,6 +224,40 @@ const getVendor = async (req, res) => {
     res.status(500).json({ message: "Server error" });
   }
 };
+
+const deleteAccount = async (req, res) => {
+  try {
+    const deletedUser = await usermodel.findByIdAndDelete(req.userId).select("_id");
+    if (!deletedUser) {
+      return res.status(404).json({ message: "Account not found" });
+    }
+
+    // Keep order, payment, and refund records for transaction history. Remove
+    // the user's private shopping data after deleting the account.
+    const cleanup = await Promise.allSettled([
+      Cart.deleteOne({ customer: req.userId }),
+      Wishlist.deleteMany({ user: req.userId }),
+    ]);
+    cleanup.forEach((result) => {
+      if (result.status === "rejected") {
+        console.error("Account data cleanup failed:", result.reason?.message);
+      }
+    });
+
+    const isProduction = process.env.NODE_ENV === "production";
+    res.clearCookie("token", {
+      httpOnly: true,
+      secure: isProduction,
+      sameSite: isProduction ? "none" : "lax",
+      path: "/",
+    });
+    return res.json({ message: "Account deleted successfully" });
+  } catch (error) {
+    console.error("deleteAccount error:", error.message);
+    return res.status(500).json({ message: "Failed to delete account" });
+  }
+};
+
 module.exports = {
   registerUser,
   loginUser,
@@ -229,4 +265,5 @@ module.exports = {
   logoutUser,
   getAllUser,
   getVendor,
+  deleteAccount,
 };
