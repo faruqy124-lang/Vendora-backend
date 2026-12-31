@@ -9,6 +9,7 @@ const UserSchema = new mongoose.Schema(
     email: { type: String, required: true, unique: true, lowercase: true },
     password: { type: String, required: true, select: false, minlength: 6 },
     phoneNo: { type: String, required: true, unique: true },
+    tokenVersion: { type: Number, default: 0 },
 
     role: {
       type: String,

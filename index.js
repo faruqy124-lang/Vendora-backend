@@ -9,6 +9,7 @@ const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const cors = require("cors");
 const cookieParser = require("cookie-parser");
+const helmet = require("helmet");
 
 app.use(
   cors({
@@ -21,6 +22,11 @@ app.use(
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
   }),
 );
+
+app.set("trust proxy", 1);
+const rateLimit = require("express-rate-limit");
+
+app.use(helmet());
 
 app.use(express.urlencoded({ extended: true }));
 app.use(
@@ -47,8 +53,18 @@ mongoose
   .catch((err) => {
     console.error("Database connection failed:", err.message);
   });
+
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skipSuccessfulRequests: true, // only failed attempts count toward the limit
+  message: { message: "Too many attempts. Please try again in a few minutes." },
+});
 const userRoute = require("./routes/user.routes");
-app.use("/api/v1", userRoute);
+app.use(["/api/v1/registerUser", "/api/v1/LoginUser"], authLimiter);
+app.use("/api/v1", userRoute); // <- this line was missing
 
 const productRoutes = require("./routes/product.route");
 app.use("/api/v1/products", productRoutes);

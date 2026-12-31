@@ -1,21 +1,15 @@
 const usermodel = require("../model/user.model");
 const bcrypt = require("bcryptjs");
-const dotenv = require("dotenv");
+require("dotenv").config();
 const cors = require("cors");
 const jwt = require("jsonwebtoken");
 const nodemailer = require("nodemailer");
 const welcomeEmail = require("../email/welcomeEmail");
 const Cart = require("../model/Cart.model");
 const Wishlist = require("../model/Wishlist.model");
-require("dotenv").config();
-
-const isProduction = process.env.NODE_ENV === "production";
-const authCookieOptions = {
-  httpOnly: true,
-  secure: isProduction,
-  sameSite: isProduction ? "none" : "lax",
-  path: "/",
-};
+const { authCookieOptions, clearAuthCookie } = require("../utils/authCookie");
+const { notifyAccountDeleted } = require("../services/sessionEvents");
+const { checkEmailDomain } = require("../utils/emailDomainChecker");
 
 const transporter = nodemailer.createTransport({
   service: "gmail",
@@ -32,7 +26,6 @@ const registerUser = async (req, res) => {
     const {
       firstName,
       lastName,
-      email,
       password,
       phoneNo,
       role,
@@ -41,7 +34,16 @@ const registerUser = async (req, res) => {
       vehicleType,
       licenseNumber,
     } = req.body;
-
+    const email = String(req.body.email || "")
+      .trim()
+      .toLowerCase();
+    const domain = await checkEmailDomain(email);
+    if (!domain.valid) {
+      return res.status(400).json({
+        message:
+          "This email address doesn't look real. Please use a valid email.",
+      });
+    }
     const hashedPassword = await bcrypt.hash(password, 10);
 
     const allowedRoles = ["user", "vendor", "rider"];
@@ -62,15 +64,21 @@ const registerUser = async (req, res) => {
 
     const savedUser = await newUser.save();
 
-    const token = jwt.sign({ id: savedUser._id }, process.env.JWT_SECRET, {
-      expiresIn: "1d",
-    });
+    const token = jwt.sign(
+      { id: savedUser._id, tv: savedUser.tokenVersion ?? 0 },
+      process.env.JWT_SECRET,
+      {
+        expiresIn: "1d",
+      },
+    );
 
     res.cookie("token", token, {
       httpOnly: true,
       ...authCookieOptions,
       path: "/", // ← ADD THIS LINE
-      maxAge: 24 * 60 * 60 * 1000,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+      maxAge: 7 * 24 * 60 * 60 * 1000,
     });
 
     let mailOptions = {
@@ -88,6 +96,7 @@ const registerUser = async (req, res) => {
         console.log("Email sent: " + info.response);
       }
     });
+
     res.status(200).json({
       message: "Login successful",
       data: {
@@ -129,9 +138,11 @@ const loginUser = async (req, res) => {
     if (!user || !(await bcrypt.compare(password, user.password)))
       return res.status(401).json({ message: "Invalid email or password" });
 
-    const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET, {
-      expiresIn: "1d",
-    });
+    const token = jwt.sign(
+      { id: user._id, tv: user.tokenVersion ?? 0 },
+      process.env.JWT_SECRET,
+      { expiresIn: "1d" },
+    );
     res.cookie("token", token, {
       httpOnly: true,
       ...authCookieOptions,
@@ -178,14 +189,25 @@ const getMe = async (req, res) => {
     res.status(500).json({ message: "Server error" });
   }
 };
-// app.post("/api/logout",
-const logoutUser = (req, res) => {
-  res.clearCookie("token", {
-    ...authCookieOptions,
-  });
-  res.json({ message: "Logged out successfully" });
+// app.post("/api/logout", auth, logoutUser)
+const logoutUser = async (req, res) => {
+  try {
+    const token = req.cookies?.token;
+    if (token) {
+      try {
+        const { id } = jwt.verify(token, process.env.JWT_SECRET);
+        await User.updateOne({ _id: id }, { $inc: { tokenVersion: 1 } });
+      } catch {
+        // expired or invalid token: nothing to revoke
+      }
+    }
+    res.clearCookie("token", authCookieOptions);
+    res.json({ message: "Logged out successfully" });
+  } catch (err) {
+    console.error("Logout error:", err);
+    res.status(500).json({ message: "Server error" });
+  }
 };
-
 const getAllUser = async (req, res) => {
   try {
     const page = Math.max(Number(req.query.page) || 1, 1);
@@ -227,7 +249,9 @@ const getVendor = async (req, res) => {
 
 const deleteAccount = async (req, res) => {
   try {
-    const deletedUser = await usermodel.findByIdAndDelete(req.userId).select("_id");
+    const deletedUser = await usermodel
+      .findByIdAndDelete(req.userId)
+      .select("_id");
     if (!deletedUser) {
       return res.status(404).json({ message: "Account not found" });
     }
@@ -244,13 +268,8 @@ const deleteAccount = async (req, res) => {
       }
     });
 
-    const isProduction = process.env.NODE_ENV === "production";
-    res.clearCookie("token", {
-      httpOnly: true,
-      secure: isProduction,
-      sameSite: isProduction ? "none" : "lax",
-      path: "/",
-    });
+    clearAuthCookie(res);
+    notifyAccountDeleted(req.userId);
     return res.json({ message: "Account deleted successfully" });
   } catch (error) {
     console.error("deleteAccount error:", error.message);
