@@ -9,7 +9,7 @@ const Cart = require("../model/Cart.model");
 const Wishlist = require("../model/Wishlist.model");
 const { authCookieOptions, clearAuthCookie } = require("../utils/authCookie");
 const { notifyAccountDeleted } = require("../services/sessionEvents");
-const { checkEmailDomain } = require("../utils/emailDomainChecker");
+const { validateSignupEmail } = require("../utils/emailDomainChecker");
 
 const transporter = nodemailer.createTransport({
   service: "gmail",
@@ -33,17 +33,21 @@ const registerUser = async (req, res) => {
       businessAddress,
       vehicleType,
       licenseNumber,
-    } = req.body;
-    const email = String(req.body.email || "")
-      .trim()
-      .toLowerCase();
-    const domain = await checkEmailDomain(email);
-    if (!domain.valid) {
-      return res.status(400).json({
-        message:
-          "This email address doesn't look real. Please use a valid email.",
-      });
+    } = req.body || {};
+    if (
+      !String(firstName || "").trim() ||
+      !String(lastName || "").trim() ||
+      !String(req.body?.email || "").trim() ||
+      !password
+    ) {
+      return res.status(400).json({ message: "Please fill in all required fields" });
     }
+
+    const check = await validateSignupEmail(req.body.email);
+    if (!check.ok) {
+      return res.status(check.status || 400).json({ message: check.message });
+    }
+    const email = check.email;
     const hashedPassword = await bcrypt.hash(password, 10);
 
     const allowedRoles = ["user", "vendor", "rider"];
@@ -76,9 +80,7 @@ const registerUser = async (req, res) => {
       httpOnly: true,
       ...authCookieOptions,
       path: "/", // ← ADD THIS LINE
-      secure: process.env.NODE_ENV === "production",
-      sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
-      maxAge: 7 * 24 * 60 * 60 * 1000,
+      maxAge: 86400000,
     });
 
     let mailOptions = {
@@ -91,7 +93,7 @@ const registerUser = async (req, res) => {
 
     transporter.sendMail(mailOptions, function (error, info) {
       if (error) {
-        console.log(error);
+        console.error("Welcome email failed:", error.message);
       } else {
         console.log("Email sent: " + info.response);
       }
@@ -111,13 +113,14 @@ const registerUser = async (req, res) => {
         vehicleType: savedUser.vehicleType,
         licenseNumber: savedUser.licenseNumber,
         createdAt: savedUser.createdAt,
-        token,
       },
     });
   } catch (error) {
-    console.error("MONGO ERROR:", error);
-    console.error(error);
-    res.status(401).send({ message: "Failed to register account" });
+    if (error.code === 11000) {
+      return res.status(409).json({ message: "An account with this email already exists" });
+    }
+    console.error("Register account failed:", error.message);
+    return res.status(500).json({ message: "Failed to register account" });
   }
 };
 
@@ -164,7 +167,6 @@ const loginUser = async (req, res) => {
         vehicleType: user.vehicleType,
         licenseNumber: user.licenseNumber,
         createdAt: user.createdAt,
-        token: token,
       },
     });
   } catch (error) {
@@ -196,7 +198,7 @@ const logoutUser = async (req, res) => {
     if (token) {
       try {
         const { id } = jwt.verify(token, process.env.JWT_SECRET);
-        await User.updateOne({ _id: id }, { $inc: { tokenVersion: 1 } });
+        await usermodel.updateOne({ _id: id }, { $inc: { tokenVersion: 1 } });
       } catch {
         // expired or invalid token: nothing to revoke
       }
@@ -224,7 +226,6 @@ const getAllUser = async (req, res) => {
     ]);
 
     res.json({ data: users, page, limit, total });
-    console.log(users);
   } catch (error) {
     console.error("getAllUser error:", error.message);
     res.status(500).json({ message: "Server error" });
